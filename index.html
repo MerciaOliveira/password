@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gerador de Senhas</title>
+<meta name="description" content="Cria senhas aleatórias e seguras no próprio aparelho, sem internet.">
+<meta name="theme-color" content="#eef1f5">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: #eef1f5;
+    color: #1f2933;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .card {
+    width: 100%;
+    max-width: 480px;
+    background: #fff;
+    border-radius: 14px;
+    padding: 28px 24px;
+    box-shadow: 0 6px 24px rgba(15, 23, 42, 0.08);
+  }
+  h1 { margin: 0 0 20px; font-size: 1.5rem; text-align: center; }
+  #password {
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 1.25rem;
+    line-height: 1.5;
+    min-height: calc(1.5em + 24px);
+    padding: 12px 14px;
+    background: #f5f7fa;
+    border: 1px solid #d5dbe3;
+    border-radius: 8px;
+    word-break: break-all;
+    user-select: all;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    justify-content: center;
+    margin: 14px 0 24px;
+  }
+  .actions button {
+    flex: 1 1 150px;
+    padding: 10px 16px;
+    font: inherit;
+    font-weight: 600;
+    border-radius: 8px;
+    border: 1px solid #2563eb;
+    cursor: pointer;
+  }
+  #copy { background: #2563eb; color: #fff; }
+  #copy:hover { background: #1d4ed8; }
+  #regenerate { background: #fff; color: #2563eb; }
+  #regenerate:hover { background: #eff4ff; }
+  .length-label { font-weight: 600; margin-bottom: 6px; }
+  .range-row { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+  .range-row input { flex: 1; accent-color: #2563eb; }
+  .range-row span { color: #64748b; font-size: 0.9rem; }
+  .options { display: grid; gap: 10px; }
+  .options label { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+  .options input { width: 18px; height: 18px; accent-color: #2563eb; }
+  .options input:disabled + span { color: #64748b; }
+  .options input:disabled { cursor: not-allowed; }
+</style>
+</head>
+<body>
+<main class="card">
+  <h1>Gerador de Senhas</h1>
+  <div id="password" aria-live="polite"></div>
+  <div class="actions">
+    <button type="button" id="copy">Copiar</button>
+    <button type="button" id="regenerate">Gerar nova senha</button>
+  </div>
+  <div class="length-label">Tamanho: <span id="length-value">16</span></div>
+  <div class="range-row">
+    <span>1</span>
+    <input type="range" id="length" min="1" max="50" value="16" aria-label="Tamanho da senha">
+    <span>50</span>
+  </div>
+  <div class="options">
+    <label><input type="checkbox" id="upper" checked><span>Letras maiúsculas (A-Z)</span></label>
+    <label><input type="checkbox" id="lower" checked><span>Letras minúsculas (a-z)</span></label>
+    <label><input type="checkbox" id="numbers" checked><span>Números (0-9)</span></label>
+    <label><input type="checkbox" id="symbols" checked><span>Símbolos (!@#$...)</span></label>
+  </div>
+</main>
+<script id="core">
+// Núcleo de geração: funções puras, sem DOM. Testado por tests/run-tests.js.
+var CHARSETS = {
+  upper: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+  lower: 'abcdefghijklmnopqrstuvwxyz',
+  numbers: '0123456789',
+  symbols: '!@#$%^&*()-_=+[]{};:,.<>?/'
+};
+
+var TYPE_ORDER = ['upper', 'lower', 'numbers', 'symbols'];
+
+// Inteiro uniforme em [0, max), por rejeição para evitar viés de módulo.
+function randomInt(max, getRandomValues) {
+  var fill = getRandomValues || crypto.getRandomValues.bind(crypto);
+  var limit = Math.floor(4294967296 / max) * max;
+  var buf = new Uint32Array(1);
+  do {
+    fill(buf);
+  } while (buf[0] >= limit);
+  return buf[0] % max;
+}
+
+function shuffle(items, getRandomValues) {
+  for (var i = items.length - 1; i > 0; i--) {
+    var j = randomInt(i + 1, getRandomValues);
+    var tmp = items[i];
+    items[i] = items[j];
+    items[j] = tmp;
+  }
+  return items;
+}
+
+function pickChar(chars, getRandomValues) {
+  return chars[randomInt(chars.length, getRandomValues)];
+}
+
+function generatePassword(length, options, getRandomValues) {
+  var types = TYPE_ORDER.filter(function (t) { return options[t]; });
+  if (types.length === 0) throw new Error('Nenhum tipo selecionado');
+
+  var guaranteed = shuffle(types.slice(), getRandomValues).slice(0, Math.min(length, types.length));
+  var chars = guaranteed.map(function (t) { return pickChar(CHARSETS[t], getRandomValues); });
+
+  var pool = types.map(function (t) { return CHARSETS[t]; }).join('');
+  while (chars.length < length) chars.push(pickChar(pool, getRandomValues));
+
+  return shuffle(chars, getRandomValues).join('');
+}
+
+// Devolve o tipo que é o único marcado (e por isso não pode ser desmarcado), ou null.
+function lockedType(options) {
+  var types = TYPE_ORDER.filter(function (t) { return options[t]; });
+  return types.length === 1 ? types[0] : null;
+}
+</script>
+<script>
+// Liga a tela ao núcleo.
+(function () {
+  var passwordEl = document.getElementById('password');
+  var lengthEl = document.getElementById('length');
+  var lengthValueEl = document.getElementById('length-value');
+  var copyBtn = document.getElementById('copy');
+  var regenerateBtn = document.getElementById('regenerate');
+  var boxes = {};
+  TYPE_ORDER.forEach(function (t) { boxes[t] = document.getElementById(t); });
+
+  function readOptions() {
+    var opts = {};
+    TYPE_ORDER.forEach(function (t) { opts[t] = boxes[t].checked; });
+    return opts;
+  }
+
+  var feedbackTimer = null;
+  function resetCopyButton() {
+    clearTimeout(feedbackTimer);
+    copyBtn.textContent = 'Copiar';
+  }
+
+  function render() {
+    resetCopyButton(); // uma senha nova ainda não foi copiada
+    var opts = readOptions();
+    var length = Number(lengthEl.value);
+    lengthValueEl.textContent = length;
+    passwordEl.textContent = generatePassword(length, opts);
+    var locked = lockedType(opts);
+    TYPE_ORDER.forEach(function (t) { boxes[t].disabled = (t === locked); });
+  }
+
+  function showFeedback(text) {
+    clearTimeout(feedbackTimer);
+    copyBtn.textContent = text;
+    feedbackTimer = setTimeout(resetCopyButton, 1500);
+  }
+
+  function legacyCopy(text) {
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(area);
+    return ok;
+  }
+
+  function selectPassword() {
+    var range = document.createRange();
+    range.selectNodeContents(passwordEl);
+    var sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+
+  function copyPassword() {
+    var text = passwordEl.textContent;
+    function fallback() {
+      if (legacyCopy(text)) {
+        showFeedback('Copiado!');
+      } else {
+        selectPassword();
+        showFeedback('Não foi possível copiar');
+      }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { showFeedback('Copiado!'); }, fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  lengthEl.addEventListener('input', render);
+  TYPE_ORDER.forEach(function (t) { boxes[t].addEventListener('change', render); });
+  regenerateBtn.addEventListener('click', render);
+  copyBtn.addEventListener('click', copyPassword);
+
+  render();
+})();
+</script>
+<script>
+// Instalação e uso sem internet. Aberta com dois cliques (file://), a página funciona sem esta parte.
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').catch(function (err) {
+    console.warn('Modo sem internet indisponível:', err);
+  });
+}
+</script>
+</body>
+</html>
