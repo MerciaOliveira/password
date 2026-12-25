@@ -27,4 +27,12 @@ for (const file of [...hrefs, ...manifest.icons.map((i) => i.src)]) {
   assert.ok(sw.includes(`'${file}'`), file + ' não está em FILES no sw.js');
 }
 
+// No GitHub Pages o app fica em /<repositório>/: nada pode apontar para a raiz do domínio.
+const page = 'https://exemplo.github.io/password/';
+for (const url of [manifest.start_url, manifest.scope, ...manifest.icons.map((i) => i.src), ...hrefs]) {
+  assert.ok(new URL(url, page).href.startsWith(page), url + ' sai da pasta do projeto');
+}
+// O "id" é resolvido a partir da raiz do domínio; sem ele, vale o start_url, que inclui a pasta.
+assert.ok(!('id' in manifest), 'manifest.id identificaria o app pela raiz do domínio');
+
 console.log('PWA: ok');

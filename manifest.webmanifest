@@ -1,5 +1,4 @@
 {
-  "id": "./",
   "name": "Gerador de Senhas",
   "short_name": "Senhas",
   "description": "Cria senhas aleatórias e seguras no próprio aparelho, sem internet.",
